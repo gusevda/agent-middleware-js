@@ -1,0 +1,107 @@
+{
+  "description": "JS only. A non_standard block wrapping thinking or redacted_thinking (how @langchain/core stores Anthropic thinking under outputVersion \"v1\") counts as thinking under rule 3: it stays unchanged and in order while the text is labelled. Any other non_standard block counts as other, so the reply passes through unchanged, and a reply with only non_standard thinking has no text and passes through too.",
+  "label": "bracket",
+  "history": [
+    { "type": "human", "id": "h1", "content": "Show me my usage." },
+    {
+      "type": "ai",
+      "id": "a1",
+      "name": "reports",
+      "content": [
+        {
+          "type": "non_standard",
+          "value": { "type": "thinking", "thinking": "Sum it.", "signature": "sig-1" }
+        },
+        { "type": "text", "text": "Usage is up." }
+      ]
+    },
+    {
+      "type": "ai",
+      "id": "a2",
+      "content": [
+        { "type": "text", "text": "Done " },
+        { "type": "non_standard", "value": { "type": "redacted_thinking", "data": "opaque-1" } },
+        { "type": "text", "text": "for now." }
+      ]
+    },
+    {
+      "type": "ai",
+      "id": "a3",
+      "name": "reports",
+      "content": [
+        { "type": "non_standard", "value": { "type": "redacted_thinking", "data": "opaque-2" } }
+      ]
+    },
+    {
+      "type": "ai",
+      "id": "a4",
+      "name": "reports",
+      "content": [
+        { "type": "text", "text": "See:" },
+        { "type": "non_standard", "value": { "type": "citation_marker", "n": 1 } }
+      ]
+    },
+    {
+      "type": "ai",
+      "id": "a5",
+      "name": "reports",
+      "content": [{ "type": "non_standard", "value": { "type": "citation_marker", "n": 2 } }]
+    },
+    { "type": "human", "id": "h2", "content": "Thanks." }
+  ],
+  "views": {
+    "billing": {
+      "warnings": 1,
+      "view": [
+        { "type": "human", "id": "h1", "content": "Show me my usage." },
+        {
+          "type": "ai",
+          "id": "a1",
+          "name": "reports",
+          "content": [
+            {
+              "type": "non_standard",
+              "value": { "type": "thinking", "thinking": "Sum it.", "signature": "sig-1" }
+            },
+            { "type": "text", "text": "[reports agent]: Usage is up." }
+          ]
+        },
+        {
+          "type": "ai",
+          "id": "a2",
+          "content": [
+            { "type": "text", "text": "[another agent]: Done for now." },
+            { "type": "non_standard", "value": { "type": "redacted_thinking", "data": "opaque-1" } }
+          ]
+        },
+        {
+          "type": "ai",
+          "id": "a3",
+          "name": "reports",
+          "content": [
+            {
+              "type": "non_standard",
+              "value": { "type": "redacted_thinking", "data": "opaque-2" }
+            }
+          ]
+        },
+        {
+          "type": "ai",
+          "id": "a4",
+          "name": "reports",
+          "content": [
+            { "type": "text", "text": "See:" },
+            { "type": "non_standard", "value": { "type": "citation_marker", "n": 1 } }
+          ]
+        },
+        {
+          "type": "ai",
+          "id": "a5",
+          "name": "reports",
+          "content": [{ "type": "non_standard", "value": { "type": "citation_marker", "n": 2 } }]
+        },
+        { "type": "human", "id": "h2", "content": "Thanks." }
+      ]
+    }
+  }
+}

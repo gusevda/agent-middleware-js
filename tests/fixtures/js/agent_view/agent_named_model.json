@@ -1,0 +1,53 @@
+{
+  "description": "JS only. Rule 1 is checked before the name counts as unnamed, so an agent literally named \"model\" keeps its own messages and tool results unchanged. Every other agent sees those messages as unnamed: the text reply is labelled 'another agent' with one warning, and the tool-call message is dropped with its result.",
+  "label": "bracket",
+  "history": [
+    { "type": "human", "id": "h1", "content": "What is my balance?" },
+    { "type": "ai", "id": "a1", "name": "model", "content": "I can help with that." },
+    {
+      "type": "ai",
+      "id": "a2",
+      "name": "model",
+      "content": "Checking.",
+      "tool_calls": [{ "id": "call_m1", "name": "lookup_balance", "args": {} }]
+    },
+    { "type": "tool", "id": "t1", "tool_call_id": "call_m1", "content": "Balance: 0 EUR." },
+    { "type": "ai", "id": "a3", "name": "billing", "content": "Your balance is 0 EUR." }
+  ],
+  "views": {
+    "model": {
+      "warnings": 0,
+      "view": [
+        { "type": "human", "id": "h1", "content": "What is my balance?" },
+        { "type": "ai", "id": "a1", "name": "model", "content": "I can help with that." },
+        {
+          "type": "ai",
+          "id": "a2",
+          "name": "model",
+          "content": "Checking.",
+          "tool_calls": [{ "id": "call_m1", "name": "lookup_balance", "args": {} }]
+        },
+        { "type": "tool", "id": "t1", "tool_call_id": "call_m1", "content": "Balance: 0 EUR." },
+        {
+          "type": "ai",
+          "id": "a3",
+          "name": "billing",
+          "content": "[billing agent]: Your balance is 0 EUR."
+        }
+      ]
+    },
+    "billing": {
+      "warnings": 1,
+      "view": [
+        { "type": "human", "id": "h1", "content": "What is my balance?" },
+        {
+          "type": "ai",
+          "id": "a1",
+          "name": "model",
+          "content": "[another agent]: I can help with that."
+        },
+        { "type": "ai", "id": "a3", "name": "billing", "content": "Your balance is 0 EUR." }
+      ]
+    }
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "description": "JS only. createAgent stamps \"model\" on the replies of an agent created without name, so an AIMessage named \"model\" or with an empty name counts as unnamed: it is labelled 'another agent', keeps its name and id, and the call emits one warning however many there are.",
+  "label": "bracket",
+  "history": [
+    { "type": "human", "id": "h1", "content": "Where is my refund?" },
+    { "type": "ai", "id": "a1", "name": "model", "content": "It is on its way." },
+    { "type": "ai", "id": "a2", "name": "", "content": "It should arrive on Friday." },
+    { "type": "ai", "id": "a3", "name": "billing", "content": "Refund RF-1 is issued." }
+  ],
+  "views": {
+    "triage": {
+      "warnings": 1,
+      "view": [
+        { "type": "human", "id": "h1", "content": "Where is my refund?" },
+        {
+          "type": "ai",
+          "id": "a1",
+          "name": "model",
+          "content": "[another agent]: It is on its way."
+        },
+        {
+          "type": "ai",
+          "id": "a2",
+          "name": "",
+          "content": "[another agent]: It should arrive on Friday."
+        },
+        {
+          "type": "ai",
+          "id": "a3",
+          "name": "billing",
+          "content": "[billing agent]: Refund RF-1 is issued."
+        }
+      ]
+    },
+    "billing": {
+      "warnings": 1,
+      "view": [
+        { "type": "human", "id": "h1", "content": "Where is my refund?" },
+        {
+          "type": "ai",
+          "id": "a1",
+          "name": "model",
+          "content": "[another agent]: It is on its way."
+        },
+        {
+          "type": "ai",
+          "id": "a2",
+          "name": "",
+          "content": "[another agent]: It should arrive on Friday."
+        },
+        { "type": "ai", "id": "a3", "name": "billing", "content": "Refund RF-1 is issued." }
+      ]
+    }
+  }
+}
