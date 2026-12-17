@@ -1,0 +1,127 @@
+name: Release
+
+# Pushing a `v*` tag builds the package and, once the maintainer approves the `npm`
+# environment, publishes the built tarball to npm through trusted publishing (OIDC) with
+# provenance. No npm token exists anywhere.
+#
+# `workflow_dispatch` runs only the build job (for example on a branch, as a dry run); the
+# publish job runs only for a pushed `v*` tag.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the package tarball
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      # No dependency runs an install script: `allowBuilds` in pnpm-workspace.yaml lists none
+      # and `strictDepBuilds` is on.
+      - name: Install the locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check that the tag matches the package version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if [ "$TAG" != "v$version" ]; then
+            echo "Tag $TAG does not match package.json version $version" >&2
+            exit 1
+          fi
+
+      - name: Biome
+        run: pnpm check
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      - name: publint and arethetypeswrong
+        run: pnpm lint:package
+
+      - name: Pack
+        run: |
+          mkdir -p release
+          pnpm pack --pack-destination release
+          ls -l release
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-tarball
+          path: release/*.tgz
+          if-no-files-found: error
+
+  publish:
+    name: Publish to npm
+    needs: build
+    # Only a pushed `v*` tag publishes; the `npm` environment also allows deployments only
+    # from `v*` tags and waits for the maintainer's approval.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    # This job checks out nothing, installs no dependencies and runs no project code. It
+    # publishes the tarball the build job produced.
+    steps:
+      # Trusted publishing needs Node 22.14 or later and npm 11.5.1 or later. Node 24.24.0 is
+      # pinned exactly and bundles npm 11.21.3, so no npm release is fetched at publish time.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.24.0"
+          package-manager-cache: false
+
+      - name: Check the Node and npm versions
+        run: |
+          node --version
+          npm --version
+          node -e '
+          const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+          const npm = require("child_process").execSync("npm --version").toString().trim();
+          const [npmMajor, npmMinor, npmPatch] = npm.split(".").map(Number);
+          const nodeOk = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 14);
+          const npmOk =
+            npmMajor > 11 ||
+            (npmMajor === 11 && (npmMinor > 5 || (npmMinor === 5 && npmPatch >= 1)));
+          if (!nodeOk || !npmOk) {
+            console.error(`need Node >=22.14 and npm >=11.5.1, have Node ${process.versions.node} and npm ${npm}`);
+            process.exit(1);
+          }'
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-tarball
+          path: release
+
+      - name: Publish
+        run: |
+          tarballs=(release/*.tgz)
+          if [ "${#tarballs[@]}" -ne 1 ]; then
+            echo "Expected one tarball, found ${#tarballs[@]}" >&2
+            exit 1
+          fi
+          npm publish "${tarballs[0]}" --provenance --ignore-scripts
