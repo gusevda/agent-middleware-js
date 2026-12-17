@@ -213,6 +213,63 @@ describe("the example graph", () => {
     );
   });
 
+  it("keeps every tool result when a transfer shares a reply with another tool call", async () => {
+    // Billing refunds and hands off in one reply. The transfer is refused, so the refund's
+    // result stays in the history; billing then hands off alone. When triage hands back to
+    // billing, every tool call billing sees still has its result.
+    const model = new RecordingChatModel([
+      { content: "Transferring.", tool_calls: [call("transfer_to_billing", "call_to_billing")] },
+      {
+        content: "Refunding, then back to triage.",
+        tool_calls: [
+          call("issue_refund", "call_refund", { orderId: 42 }),
+          call("transfer_to_triage", "call_mixed_transfer"),
+        ],
+      },
+      { content: "Back to triage.", tool_calls: [call("transfer_to_triage", "call_to_triage")] },
+      { content: "Anything else?" },
+      { content: "Transferring.", tool_calls: [call("transfer_to_billing", "call_to_billing_2")] },
+      { content: "Your refund of 30 was issued." },
+    ]);
+    const graph = buildGraph(model);
+    const config = { configurable: { thread_id: "mixed" } };
+
+    await graph.invoke(
+      { messages: [new HumanMessage("I was charged twice for order 42.")] },
+      config,
+    );
+    await graph.invoke({ messages: [new HumanMessage("Was my refund issued?")] }, config);
+
+    const state = (await graph.getState(config)).values as {
+      messages: BaseMessage[];
+      activeAgent?: string;
+    };
+    expect(state.activeAgent).toBe("billing");
+    expect(REFUNDED.has(42)).toBe(true);
+    const results = new Map(
+      state.messages.filter(ToolMessage.isInstance).map((m) => [m.tool_call_id, m.text]),
+    );
+    expect(results.get("call_refund")).toBe("Refunded 30 on order 42.");
+    expect(results.get("call_mixed_transfer")).toMatch(/^Not transferred/);
+
+    expect(model.calls).toHaveLength(6);
+    for (const recorded of model.calls) {
+      const answered = new Set(
+        recorded.conversation.filter(ToolMessage.isInstance).map((m) => m.tool_call_id),
+      );
+      for (const message of recorded.conversation.filter(AIMessage.isInstance)) {
+        for (const toolCall of message.tool_calls ?? []) {
+          expect(answered).toContain(toolCall.id);
+        }
+      }
+    }
+    // Billing, back in control, sees its own refund call and its result.
+    const billingAgain = model.calls.at(-1)?.conversation ?? [];
+    expect(
+      billingAgain.some((m) => ToolMessage.isInstance(m) && m.tool_call_id === "call_refund"),
+    ).toBe(true);
+  });
+
   it("issues a refund only when the ledger allows it", async () => {
     expect(await issueRefund.invoke({ orderId: 43 })).toBe(
       "Order 43 was charged once. Nothing to refund.",

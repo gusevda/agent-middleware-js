@@ -234,6 +234,11 @@ const billing = createAgent({
 });
 ```
 
+With some `langchain` and `zod` version pairs, `summarizationMiddleware`'s options type resolves
+to `never`, and this snippet then fails to type-check even though the options are valid at run
+time. This repo's own test hits that and casts the options (`as never`). If yours does too, cast
+them the same way or check your `zod` version against the one `langchain` expects.
+
 The summary that `summarizationMiddleware` writes is a user message, so it passes through the
 view unchanged. `contextEditingMiddleware` listed first applies its edits before the view is
 built.
@@ -379,6 +384,11 @@ These are not handled by the package, but they come up with the same graphs.
 - **Carry the agent's messages to the parent.** A transfer tool's `Command` should update the
   parent's `messages` with the agent's messages and a `ToolMessage` answering the transfer
   call, so the call stays paired with its result. The example's `transfer` function does this.
+- **Make a transfer the only tool call in its reply.** A `Command` to the parent ends the
+  agent's tool step, so the results of other tool calls in the same reply never reach the
+  history, though their side effects have already happened. The next time that agent runs, it
+  sees calls with no results. The example's transfer tools refuse a handoff that shares a reply
+  with other calls and tell the model to transfer on its own once the other results are in.
 
 ## Prior art
 

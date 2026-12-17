@@ -23,7 +23,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import { type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
+import { AIMessage, type BaseMessage, HumanMessage, ToolMessage } from "@langchain/core/messages";
 import {
   Annotation,
   Command,
@@ -61,13 +61,28 @@ interface TransferRuntime {
   readonly state?: unknown;
 }
 
-/** Hand off to `to`, carrying the agent's messages and the tool result to the parent. */
-function transfer(to: AgentName, runtime: TransferRuntime): Command {
+/**
+ * Hand off to `to`, carrying the agent's messages and the tool result to the parent.
+ *
+ * A transfer must be the only tool call in its reply. A `Command` to the parent ends the agent's
+ * tool step, so the results of the other calls in that reply would never reach the history,
+ * though their side effects would already have happened. When the reply has other calls, the
+ * transfer is refused with a plain result instead: the agent gets every result and can then
+ * transfer on its own.
+ */
+function transfer(to: AgentName, runtime: TransferRuntime): Command | string {
   const state = runtime.state as { messages: BaseMessage[] };
-  const result = new ToolMessage({
-    content: `Transferred to ${to}.`,
-    tool_call_id: runtime.toolCall?.id ?? "",
-  });
+  const id = runtime.toolCall?.id ?? "";
+  const reply = state.messages.findLast(
+    (m) => AIMessage.isInstance(m) && (m.tool_calls ?? []).some((c) => c.id === id),
+  ) as AIMessage | undefined;
+  if ((reply?.tool_calls?.length ?? 0) > 1) {
+    return (
+      `Not transferred: call transfer_to_${to} on its own, in a reply with no other tool ` +
+      "calls, once your other tool calls have returned."
+    );
+  }
+  const result = new ToolMessage({ content: `Transferred to ${to}.`, tool_call_id: id });
   return new Command({
     graph: Command.PARENT,
     goto: to,
