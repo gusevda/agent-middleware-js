@@ -44,17 +44,38 @@ jobs:
       - name: Install the locked dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Use langchain ${{ matrix.versions.langchain }} and @langchain/core ${{ matrix.versions.core }}
+      # Resolve each range once, to the newest release npm would install, so that the tests,
+      # the build and the clean-install check all run against the same exact versions.
+      - name: Resolve langchain ${{ matrix.versions.langchain }} and @langchain/core ${{ matrix.versions.core }}
         env:
-          LANGCHAIN: ${{ matrix.versions.langchain }}
-          CORE: ${{ matrix.versions.core }}
-        run: pnpm add --save-dev "langchain@$LANGCHAIN" "@langchain/core@$CORE"
+          LANGCHAIN_RANGE: ${{ matrix.versions.langchain }}
+          CORE_RANGE: ${{ matrix.versions.core }}
+        run: |
+          langchain="$(node scripts/resolve-version.mjs langchain "$LANGCHAIN_RANGE")"
+          core="$(node scripts/resolve-version.mjs @langchain/core "$CORE_RANGE")"
+          echo "Resolved langchain@$langchain and @langchain/core@$core"
+          echo "LANGCHAIN=$langchain" >> "$GITHUB_ENV"
+          echo "CORE=$core" >> "$GITHUB_ENV"
 
-      - name: Show versions
+      # An exact version installs even when it is newer than pnpm's release-age cooldown; pnpm
+      # then excludes it in this checkout only.
+      - name: Use the resolved versions
+        run: pnpm add --save-dev --save-exact "langchain@$LANGCHAIN" "@langchain/core@$CORE"
+
+      - name: Check the installed versions
         run: |
           node --version
           pnpm --version
           pnpm list langchain @langchain/core @langchain/langgraph --depth 0
+          node -e '
+          const expected = { langchain: process.env.LANGCHAIN, "@langchain/core": process.env.CORE };
+          for (const [name, version] of Object.entries(expected)) {
+            const installed = require(`${name}/package.json`).version;
+            if (installed !== version) {
+              console.error(`expected ${name}@${version}, installed ${installed}`);
+              process.exit(1);
+            }
+          }'
 
       - name: Biome
         run: pnpm check
@@ -71,10 +92,7 @@ jobs:
       - name: publint and arethetypeswrong
         run: pnpm lint:package
 
-      # Install the packed package the way a user would, with no lockfile, and import it
-      # with both `import` and `require`.
+      # Install the packed package the way a user would, with no lockfile, beside the same
+      # resolved versions, and import it with both `import` and `require`.
       - name: Import from a clean install
-        env:
-          LANGCHAIN: ${{ matrix.versions.langchain }}
-          CORE: ${{ matrix.versions.core }}
         run: scripts/clean-install-check.sh "$LANGCHAIN" "$CORE"
