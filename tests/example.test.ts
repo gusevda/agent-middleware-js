@@ -327,6 +327,17 @@ describe("the README", () => {
     );
   });
 
+  it("says how to run the paid tests and roughly how many calls they make", () => {
+    const start = README.indexOf("### Paid real-model tests");
+    const section = README.slice(start, README.indexOf("\n## ", start));
+
+    expect(section).toContain(
+      "AGENT_MIDDLEWARE_LIVE=1 ANTHROPIC_API_KEY=... pnpm exec vitest run tests/live/",
+    );
+    expect(section).toMatch(/about \d+ model calls/);
+    expect(section).toContain("never run in CI");
+  });
+
   it("says it is unofficial and links the Python package", () => {
     expect(README).toContain("unofficial and not affiliated with LangChain or Anthropic");
     expect(README).toContain("(https://github.com/gusevda/agent-middleware)");
