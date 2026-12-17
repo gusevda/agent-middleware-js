@@ -1,0 +1,4 @@
+# No dependency may run an install (build) script. Every build script stays disabled, and
+# with strictDepBuilds on, an install that meets an unreviewed one fails instead of skipping it.
+allowBuilds: {}
+strictDepBuilds: true

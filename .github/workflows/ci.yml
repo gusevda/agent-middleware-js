@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Node ${{ matrix.node }}, langchain ${{ matrix.versions.name }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "26"]
+        versions:
+          # The lowest supported langchain and @langchain/core. The core floor is 1.3.4, not
+          # 1.0.5 (the lowest that langchain 1.1.0 accepts): langchain 1.1.0 depends on
+          # @langchain/langgraph ^1.0.0, which now resolves to a release that requires
+          # @langchain/core ^1.3.4, so a clean install with an older core has a peer conflict.
+          - name: floor
+            langchain: "1.1.0"
+            core: "1.3.4"
+          # The latest releases in the supported ranges.
+          - name: latest
+            langchain: ">=1.1.0 <2"
+            core: ">=1.3.4 <2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Install the locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Use langchain ${{ matrix.versions.langchain }} and @langchain/core ${{ matrix.versions.core }}
+        env:
+          LANGCHAIN: ${{ matrix.versions.langchain }}
+          CORE: ${{ matrix.versions.core }}
+        run: pnpm add --save-dev "langchain@$LANGCHAIN" "@langchain/core@$CORE"
+
+      - name: Show versions
+        run: |
+          node --version
+          pnpm --version
+          pnpm list langchain @langchain/core @langchain/langgraph --depth 0
+
+      - name: Biome
+        run: pnpm check
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      - name: publint and arethetypeswrong
+        run: pnpm lint:package
+
+      # Install the packed package the way a user would, with no lockfile, and import it
+      # with both `import` and `require`.
+      - name: Import from a clean install
+        env:
+          LANGCHAIN: ${{ matrix.versions.langchain }}
+          CORE: ${{ matrix.versions.core }}
+        run: scripts/clean-install-check.sh "$LANGCHAIN" "$CORE"
