@@ -215,6 +215,58 @@ async function run(scenario: Scenario, mode: Mode, setup: Setup = {}) {
   return { parentMessages, triage: graph.triage, billing: graph.billing };
 }
 
+type RunResult = Awaited<ReturnType<typeof run>>;
+
+/** Whether `contextEditingMiddleware` replaced this message with a cleared copy. */
+function clearedByContextEditing(message: BaseMessage): boolean {
+  const meta = message.response_metadata as { context_editing?: { cleared?: unknown } };
+  return meta.context_editing?.cleared === true;
+}
+
+/**
+ * The messages as plain data for a deep comparison. `contextEditingMiddleware` gives each
+ * cleared copy a new random id on every run, with or without the view, so only that id is
+ * left out. Everything else, the cleared copy's content and metadata included, is compared.
+ */
+function dicts(messages: readonly BaseMessage[]) {
+  return messages.map((m) => {
+    const dict = m.toDict();
+    if (!clearedByContextEditing(m)) return dict;
+    const { id: _id, ...data } = dict.data as { id?: string };
+    return { ...dict, data };
+  });
+}
+
+/** Parent state and each agent's state after every model call are deep-equal. */
+function expectSameState(withView: RunResult, without: RunResult): void {
+  expect(withView.parentMessages.length).toBeGreaterThan(0);
+  expect(dicts(withView.parentMessages)).toEqual(dicts(without.parentMessages));
+  for (const name of ["triage", "billing"] as const) {
+    expect(withView[name].snapshots.length).toBe(withView[name].model.calls.length);
+    expect(withView[name].snapshots.map(dicts)).toEqual(without[name].snapshots.map(dicts));
+  }
+}
+
+/**
+ * Run `scenario` with `setup`, then again with `controlSetup`: the same graph and the same
+ * middleware listed before the view, but without `agentViewMiddleware`. Check that the state of
+ * both runs is the same, so the view changed only the model request, and return the first run.
+ * Middleware that holds state of its own (a scripted model) must be built anew for each run,
+ * so the control setup can be given separately.
+ */
+async function runAndCompareState(
+  scenario: Scenario,
+  mode: Mode,
+  setup: Setup = {},
+  controlSetup: Setup = { ...setup, view: false },
+): Promise<RunResult> {
+  expect(controlSetup.view).toBe(false);
+  const withView = await run(scenario, mode, setup);
+  const without = await run(scenario, mode, controlSetup);
+  expectSameState(withView, without);
+  return withView;
+}
+
 function text(value: string) {
   return { type: "text", text: value };
 }
@@ -526,14 +578,7 @@ describe("agentViewMiddleware in a handoff graph", () => {
       ["double handoff", DOUBLE_HANDOFF],
       ["repeated handoffs", REPEATED],
     ] as const)("keeps agent and parent state unchanged (%s)", async (_name, scenario) => {
-      const withView = await run(scenario, mode);
-      const without = await run(scenario, mode, { view: false });
-
-      const dicts = (messages: readonly BaseMessage[]) => messages.map((m) => m.toDict());
-      expect(dicts(withView.parentMessages)).toEqual(dicts(without.parentMessages));
-      for (const name of ["triage", "billing"] as const) {
-        expect(withView[name].snapshots.map(dicts)).toEqual(without[name].snapshots.map(dicts));
-      }
+      const withView = await runAndCompareState(scenario, mode);
 
       // The originals are kept, thinking included, and nothing is labelled.
       const replies = withView.parentMessages.filter((m) => AIMessage.isInstance(m));
@@ -558,7 +603,7 @@ describe("agentViewMiddleware in a handoff graph", () => {
         },
       };
 
-      const { triage } = await run(scenario, mode);
+      const { triage } = await runAndCompareState(scenario, mode);
 
       checkEveryCall(triage);
       const conversation = callAt(triage, 0).conversation;
@@ -570,23 +615,33 @@ describe("agentViewMiddleware in a handoff graph", () => {
     });
 
     it("runs after summarizationMiddleware and passes the summary through", async () => {
-      const summarizer = new RecordingChatModel([
-        { content: "The user asked about a password and a double charge." },
-      ]);
-      // The config type is derived from a zod schema that resolves to `never` with the zod
-      // version installed here, so the (valid) options are cast.
-      const summarization = summarizationMiddleware({
-        model: summarizer,
-        trigger: { messages: 5 },
-        keep: { messages: 2 },
-      } as never);
+      // Each run gets its own scripted summarizer, so the control run gets the same summary.
+      const summarizing = () => {
+        const summarizer = new RecordingChatModel([
+          { content: "The user asked about a password and a double charge." },
+        ]);
+        // The config type is derived from a zod schema that resolves to `never` with the zod
+        // version installed here, so the (valid) options are cast.
+        const middleware = summarizationMiddleware({
+          model: summarizer,
+          trigger: { messages: 5 },
+          keep: { messages: 2 },
+        } as never);
+        return { summarizer, middleware };
+      };
+      const withView = summarizing();
+      const control = summarizing();
 
-      const { billing } = await run(DOUBLE_HANDOFF, mode, {
-        beforeView: { billing: [summarization] },
-      });
+      const { billing } = await runAndCompareState(
+        DOUBLE_HANDOFF,
+        mode,
+        { beforeView: { billing: [withView.middleware] } },
+        { beforeView: { billing: [control.middleware] }, view: false },
+      );
 
       checkEveryCall(billing);
-      expect(summarizer.calls).toHaveLength(1);
+      expect(withView.summarizer.calls).toHaveLength(1);
+      expect(control.summarizer.calls).toHaveLength(1);
       // Billing's state was summarized down to the summary plus triage's transfer and its
       // result. The view keeps the summary unchanged and drops triage's transfer pair.
       const [summary, ...kept] = callAt(billing, 0).conversation;
@@ -625,13 +680,19 @@ describe("agentViewMiddleware in a handoff graph", () => {
           ],
         },
       };
-      const contextEditing = contextEditingMiddleware({
-        edits: [new ClearToolUsesEdit({ trigger: { tokens: 1 }, keep: { messages: 0 } })],
-      });
+      // The control run keeps context editing and leaves out only the view, so state changes
+      // made by context editing itself are in both runs.
+      const contextEditing = () =>
+        contextEditingMiddleware({
+          edits: [new ClearToolUsesEdit({ trigger: { tokens: 1 }, keep: { messages: 0 } })],
+        });
 
-      const { billing } = await run(scenario, mode, {
-        beforeView: { billing: [contextEditing] },
-      });
+      const { billing } = await runAndCompareState(
+        scenario,
+        mode,
+        { beforeView: { billing: [contextEditing()] } },
+        { beforeView: { billing: [contextEditing()] }, view: false },
+      );
 
       checkEveryCall(billing);
       // Context editing cleared billing's own tool result; the view then dropped triage's
@@ -643,57 +704,61 @@ describe("agentViewMiddleware in a handoff graph", () => {
       expect(result.tool_call_id).toBe("call_refund");
       expect(result.content).toBe("[cleared]");
     });
-  });
 
-  describe("without the middleware (control)", () => {
-    it("fails regression 1: thinking reaches triage after the handoff back", async () => {
-      const { triage } = await run(BACK_AND_FORTH, "invoke", { view: false });
+    it("keeps thinking blocks in the request with stripThinking: false", async () => {
+      const { triage } = await runAndCompareState(BACK_AND_FORTH, mode, {
+        view: { stripThinking: false },
+      });
 
-      expect(thinkingBlocks(callAt(triage, 1).conversation)).toContainEqual(BILLING_1_THINKING);
-      expect(() => expectNoThinkingAfterBillingToTriage(triage)).toThrow();
+      const afterHandoff = callAt(triage, 1).conversation;
+      expect(byId(afterHandoff, "billing-2").content).toEqual([
+        BILLING_2_THINKING,
+        text("[billing agent]: I refunded the duplicate charge."),
+      ]);
+      expect(byId(afterHandoff, "triage-1").content).toEqual([
+        TRIAGE_1_THINKING,
+        text("Let me transfer you to billing."),
+      ]);
     });
 
-    it("fails regression 2: another agent's tool calls reach the model", async () => {
-      const { triage, billing } = await run(BACK_AND_FORTH, "invoke", { view: false });
+    it("leaves the system message alone with systemNote: false", async () => {
+      const { triage, billing } = await runAndCompareState(BACK_AND_FORTH, mode, {
+        view: { systemNote: false },
+      });
 
-      expect(
-        callAt(triage, 1).conversation.some(
-          (m) => AIMessage.isInstance(m) && m.name === "billing" && (m.tool_calls?.length ?? 0) > 0,
-        ),
-      ).toBe(true);
-      expect(() => expectOtherAgentsActionsHidden(triage, billing)).toThrow();
-    });
-
-    it("fails regression 3: billing sees triage's transfer", async () => {
-      const { billing } = await run(DOUBLE_HANDOFF, "invoke", { view: false });
-
-      expect(() => expectDoubleHandoffView(billing)).toThrow();
-    });
-  });
-
-  it("keeps thinking blocks in the request with stripThinking: false", async () => {
-    const { triage } = await run(BACK_AND_FORTH, "invoke", { view: { stripThinking: false } });
-
-    const afterHandoff = callAt(triage, 1).conversation;
-    expect(byId(afterHandoff, "billing-2").content).toEqual([
-      BILLING_2_THINKING,
-      text("[billing agent]: I refunded the duplicate charge."),
-    ]);
-    expect(byId(afterHandoff, "triage-1").content).toEqual([
-      TRIAGE_1_THINKING,
-      text("Let me transfer you to billing."),
-    ]);
-  });
-
-  it("leaves the system message alone with systemNote: false", async () => {
-    const { triage, billing } = await run(BACK_AND_FORTH, "invoke", {
-      view: { systemNote: false },
-    });
-
-    for (const agent of [triage, billing]) {
-      for (const recorded of agent.model.calls) {
-        expectSystemContent(recorded.systemMessage, promptFor(agent.name));
+      for (const agent of [triage, billing]) {
+        expect(agent.model.calls.length).toBeGreaterThan(0);
+        for (const recorded of agent.model.calls) {
+          expectSystemContent(recorded.systemMessage, promptFor(agent.name));
+        }
       }
-    }
+    });
+
+    describe("without the middleware (control)", () => {
+      it("fails regression 1: thinking reaches triage after the handoff back", async () => {
+        const { triage } = await run(BACK_AND_FORTH, mode, { view: false });
+
+        expect(thinkingBlocks(callAt(triage, 1).conversation)).toContainEqual(BILLING_1_THINKING);
+        expect(() => expectNoThinkingAfterBillingToTriage(triage)).toThrow();
+      });
+
+      it("fails regression 2: another agent's tool calls reach the model", async () => {
+        const { triage, billing } = await run(BACK_AND_FORTH, mode, { view: false });
+
+        expect(
+          callAt(triage, 1).conversation.some(
+            (m) =>
+              AIMessage.isInstance(m) && m.name === "billing" && (m.tool_calls?.length ?? 0) > 0,
+          ),
+        ).toBe(true);
+        expect(() => expectOtherAgentsActionsHidden(triage, billing)).toThrow();
+      });
+
+      it("fails regression 3: billing sees triage's transfer", async () => {
+        const { billing } = await run(DOUBLE_HANDOFF, mode, { view: false });
+
+        expect(() => expectDoubleHandoffView(billing)).toThrow();
+      });
+    });
   });
 });
