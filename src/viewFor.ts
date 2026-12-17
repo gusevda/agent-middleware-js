@@ -25,11 +25,18 @@ const UNNAMED_AGENT = "another agent";
  */
 const DEFAULT_MODEL_NAME = "model";
 
-let warnedUnnamed = false;
+/**
+ * Where the "unnamed warning emitted" flag lives. It is on `globalThis` under a registered
+ * symbol, not in a module variable, so that the ESM and CJS builds loaded in one process share
+ * it and the warning is emitted at most once per process.
+ */
+const WARNED_UNNAMED = Symbol.for("agent-middleware.viewFor.unnamedWarned");
+
+const sharedState = globalThis as unknown as Record<symbol, unknown>;
 
 /** Forget that the unnamed-`AIMessage` warning was emitted. For tests only; not exported. */
 export function resetUnnamedWarning(): void {
-  warnedUnnamed = false;
+  delete sharedState[WARNED_UNNAMED];
 }
 
 type BlockKind = "text" | "thinking" | "other";
@@ -228,7 +235,9 @@ export function viewFor(
       }
       const name = labelName(message);
       if (name === undefined) {
-        unnamedIds.push(message.id);
+        // An id is untrusted: anything but a string is reported as missing, never serialized.
+        const id: unknown = message.id;
+        unnamedIds.push(typeof id === "string" ? id : undefined);
       }
       const fields: AIMessageFields = {
         content: relabelledContent(message, applyLabel(name, textOf(message))),
@@ -251,8 +260,8 @@ export function viewFor(
     view.push(message);
   }
 
-  if (unnamedIds.length > 0 && !warnedUnnamed) {
-    warnedUnnamed = true;
+  if (unnamedIds.length > 0 && sharedState[WARNED_UNNAMED] !== true) {
+    sharedState[WARNED_UNNAMED] = true;
     console.warn(unnamedWarningText(agentName, unnamedIds));
   }
   return view;

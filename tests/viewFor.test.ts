@@ -378,6 +378,32 @@ describe("viewFor unnamed warning", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it("is emitted once across separate copies of the module", async () => {
+    // The ESM and CJS builds are separate module instances in one process; a second,
+    // fresh instance of the source module stands in for the other build.
+    vi.resetModules();
+    const other = await import("../src/viewFor.js");
+    expect(other.viewFor).not.toBe(viewFor);
+
+    viewFor("billing", [new AIMessage({ content: "Hi.", id: "u1" })]);
+    other.viewFor("billing", [new AIMessage({ content: "Hi.", id: "u2" })]);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a non-string message id as missing", () => {
+    const secret = "nested secret 4111";
+    const id = { nested: { value: secret } } as unknown as string;
+
+    viewFor("billing", [new AIMessage({ content: "Hi.", id })]);
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const text = String(warn.mock.calls[0]?.[0]);
+    expect(text).not.toContain(secret);
+    expect(text).not.toContain("nested");
+    expect(text).toContain("id undefined");
+  });
+
   it("is not emitted for named or tool-call messages", () => {
     const history: BaseMessage[] = [
       new HumanMessage({ content: "Hi.", id: "h1" }),
