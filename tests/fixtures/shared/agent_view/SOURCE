@@ -1,0 +1,20 @@
+The JSON fixtures in this directory are copied unchanged from the Python agent-middleware
+package. Do not edit them here: change them upstream and copy them again.
+
+repository: https://github.com/gusevda/agent-middleware
+commit: eb3beac227f3e0cf135694a7103a9e88c9f898cb
+path: tests/fixtures/agent_view
+files:
+  forged_label.json
+  handoff_plus_tool_call.json
+  label_bracket.json
+  label_callable.json
+  mixed_thinking_text.json
+  never_ends_on_assistant.json
+  non_text_replies.json
+  parallel_tool_calls.json
+  passthrough.json
+  repeated_handoffs.json
+  tool_call_pairing.json
+  triage_to_billing_handoff.json
+  unnamed_messages.json
