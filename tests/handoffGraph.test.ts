@@ -217,33 +217,40 @@ async function run(scenario: Scenario, mode: Mode, setup: Setup = {}) {
 
 type RunResult = Awaited<ReturnType<typeof run>>;
 
-/** Whether `contextEditingMiddleware` replaced this message with a cleared copy. */
-function clearedByContextEditing(message: BaseMessage): boolean {
+/**
+ * Picks out the messages that middleware before the view creates with a new random id on every
+ * run, with or without the view. Only their id is left out of the state comparison.
+ */
+type GeneratedId = (message: BaseMessage) => boolean;
+
+/** The cleared copies that `contextEditingMiddleware` makes of tool results. */
+const clearedByContextEditing: GeneratedId = (message) => {
   const meta = message.response_metadata as { context_editing?: { cleared?: unknown } };
   return meta.context_editing?.cleared === true;
-}
+};
 
 /**
- * The messages as plain data for a deep comparison. `contextEditingMiddleware` gives each
- * cleared copy a new random id on every run, with or without the view, so only that id is
- * left out. Everything else, the cleared copy's content and metadata included, is compared.
+ * The messages as plain data for a deep comparison. The id of a message picked out by
+ * `generatedId` is left out. Its content and metadata, and every other message, id included,
+ * are compared.
  */
-function dicts(messages: readonly BaseMessage[]) {
+function dicts(messages: readonly BaseMessage[], generatedId?: GeneratedId) {
   return messages.map((m) => {
     const dict = m.toDict();
-    if (!clearedByContextEditing(m)) return dict;
+    if (generatedId === undefined || !generatedId(m)) return dict;
     const { id: _id, ...data } = dict.data as { id?: string };
     return { ...dict, data };
   });
 }
 
 /** Parent state and each agent's state after every model call are deep-equal. */
-function expectSameState(withView: RunResult, without: RunResult): void {
+function expectSameState(withView: RunResult, without: RunResult, generatedId?: GeneratedId) {
+  const plain = (messages: readonly BaseMessage[]) => dicts(messages, generatedId);
   expect(withView.parentMessages.length).toBeGreaterThan(0);
-  expect(dicts(withView.parentMessages)).toEqual(dicts(without.parentMessages));
+  expect(plain(withView.parentMessages)).toEqual(plain(without.parentMessages));
   for (const name of ["triage", "billing"] as const) {
     expect(withView[name].snapshots.length).toBe(withView[name].model.calls.length);
-    expect(withView[name].snapshots.map(dicts)).toEqual(without[name].snapshots.map(dicts));
+    expect(withView[name].snapshots.map(plain)).toEqual(without[name].snapshots.map(plain));
   }
 }
 
@@ -252,18 +259,20 @@ function expectSameState(withView: RunResult, without: RunResult): void {
  * middleware listed before the view, but without `agentViewMiddleware`. Check that the state of
  * both runs is the same, so the view changed only the model request, and return the first run.
  * Middleware that holds state of its own (a scripted model) must be built anew for each run,
- * so the control setup can be given separately.
+ * so the control setup can be given separately. `generatedId` picks out the messages that such
+ * middleware creates with a random id; only those ids are left out of the comparison.
  */
 async function runAndCompareState(
   scenario: Scenario,
   mode: Mode,
   setup: Setup = {},
   controlSetup: Setup = { ...setup, view: false },
+  generatedId?: GeneratedId,
 ): Promise<RunResult> {
   expect(controlSetup.view).toBe(false);
   const withView = await run(scenario, mode, setup);
   const without = await run(scenario, mode, controlSetup);
-  expectSameState(withView, without);
+  expectSameState(withView, without, generatedId);
   return withView;
 }
 
@@ -615,11 +624,10 @@ describe("agentViewMiddleware in a handoff graph", () => {
     });
 
     it("runs after summarizationMiddleware and passes the summary through", async () => {
+      const summaryText = "The user asked about a password and a double charge.";
       // Each run gets its own scripted summarizer, so the control run gets the same summary.
       const summarizing = () => {
-        const summarizer = new RecordingChatModel([
-          { content: "The user asked about a password and a double charge." },
-        ]);
+        const summarizer = new RecordingChatModel([{ content: summaryText }]);
         // The config type is derived from a zod schema that resolves to `never` with the zod
         // version installed here, so the (valid) options are cast.
         const middleware = summarizationMiddleware({
@@ -632,11 +640,18 @@ describe("agentViewMiddleware in a handoff graph", () => {
       const withView = summarizing();
       const control = summarizing();
 
+      // Some langchain releases give the summary message a new random id on every run, with or
+      // without the view. Only that id is left out of the state comparison; the summary's
+      // content and every other message id are still compared.
+      const isSummary: GeneratedId = (m) =>
+        HumanMessage.isInstance(m) && m.text.includes(summaryText);
+
       const { billing } = await runAndCompareState(
         DOUBLE_HANDOFF,
         mode,
         { beforeView: { billing: [withView.middleware] } },
         { beforeView: { billing: [control.middleware] }, view: false },
+        isSummary,
       );
 
       checkEveryCall(billing);
@@ -647,7 +662,7 @@ describe("agentViewMiddleware in a handoff graph", () => {
       const [summary, ...kept] = callAt(billing, 0).conversation;
       expect(HumanMessage.isInstance(summary)).toBe(true);
       expect(summary?.name).toBeUndefined();
-      expect(summary?.text).toContain("The user asked about a password and a double charge.");
+      expect(summary?.text).toContain(summaryText);
       // Older langchain releases also keep the user turn before triage's transfer. Either way,
       // the transfer pair is in billing's state but not in the view.
       expect(kept.length).toBeLessThanOrEqual(1);
@@ -692,6 +707,7 @@ describe("agentViewMiddleware in a handoff graph", () => {
         mode,
         { beforeView: { billing: [contextEditing()] } },
         { beforeView: { billing: [contextEditing()] }, view: false },
+        clearedByContextEditing,
       );
 
       checkEveryCall(billing);
