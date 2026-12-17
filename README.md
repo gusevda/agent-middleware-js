@@ -437,10 +437,53 @@ runs.
 
 ### Paid real-model tests
 
-Tests that call a real Claude model cost money, so they are kept out of the free suite. The repo
-has none yet. When they are added, they will be skipped unless both `AGENT_MIDDLEWARE_LIVE=1`
-and `ANTHROPIC_API_KEY` are set, they will never run in CI, and the maintainer will run them by
-hand before a release.
+`tests/live/` holds tests that call Claude Haiku 5.5 (`claude-haiku-5-5`) through the real
+API, with adaptive thinking at high effort (Haiku 5.5 takes adaptive thinking only, not a
+thinking budget). Each scenario runs twice, under `outputVersion` `"v0"` and `"v1"` of
+`@langchain/anthropic`. They are skipped unless both `AGENT_MIDDLEWARE_LIVE=1` and
+`ANTHROPIC_API_KEY` are set, so CI and a plain `pnpm test` report them as skipped, with the
+reason in the suite's name. They never run in CI: when `CI` is set to a true value (`1`,
+`true`, `yes` or `on`, any case), they are skipped even if both variables are set. No workflow
+has the key. The maintainer runs them by hand before a release:
+
+```sh
+AGENT_MIDDLEWARE_LIVE=1 ANTHROPIC_API_KEY=... pnpm exec vitest run tests/live/
+```
+
+They run:
+
+- the three handoff regressions as real multi-turn conversations in the example graph: the
+  thinking-signature 400 when billing hands back to triage, agents claiming each other's
+  actions, and the double handoff;
+- the example graph with the example's own model settings, both of its turns;
+- the single-agent step change twice: without `stripThinkingMiddleware` it expects the 400,
+  and with it, no 400.
+
+The assertions check structure (which tools were called, how many transfers, that no error
+was thrown, what each request to the model held), not the model's words. A failure that starts
+with `INCONCLUSIVE` means the model didn't think on the turn the test needed, so the run proved
+nothing; run it again. Haiku 5.5 decides on each turn whether to think, so each step-change
+test repeats a run in which triage didn't think, up to 5 runs in all, and fails as
+`INCONCLUSIVE` only if none of them thought. The first run in which triage thought decides the
+result, and any other failure ends the test at once. A failure that starts with
+`SCENARIO NOT EXERCISED` means billing didn't refund order 42, so the run couldn't check who
+triage is told did the refund; run it again. A failure that starts with
+`STEP-CHANGE 400 DID NOT REPRODUCE` means the first request after the step change carried
+triage's thinking block and the API accepted it, so the reason given above for
+`stripThinkingMiddleware` needs revisiting before a release.
+
+**Cost, as an estimate.** One run of `tests/live/` makes about 50 model calls: per output
+version, about 5 for each of the two billing-and-back tests and the example graph, 4 for the
+double handoff, 2 for the step change without `stripThinkingMiddleware` and 3 with it. If every
+step-change run has to be repeated 5 times, that rises to about 90 calls. At roughly 1,500
+input and 1,000 output tokens per call (thinking included), 50 calls are about 75,000 input and
+50,000 output tokens. Check Anthropic's pricing page for Haiku's current prices and the usage
+page of your Anthropic Console for the real figure.
+
+`tests/liveGate.test.ts` and `tests/liveSupport.test.ts` are free and part of `pnpm test`.
+They check the gate; run `tests/live/` in a child process with the gate off in each way
+(`CI=true` included), a fake key and a closed local port as the API URL, and check that every
+paid test is skipped; and test how the step-change tests read a run.
 
 ## Exit plan
 
