@@ -1,0 +1,59 @@
+name: Fixture drift
+
+# Reports whether the Python repo's agent-view fixtures have changed since they were copied to
+# tests/fixtures/shared/agent_view, so that a Python behaviour change that wasn't ported gets
+# noticed. It only reports: it never fails the build. Porting a change is a deliberate manual
+# step that updates the copy and its SOURCE file.
+
+on:
+  pull_request:
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    name: Fixture drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The job only reports. Any failure, the checkout included, must not fail the workflow.
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The fetched files are only compared byte for byte; nothing in the upstream clone is run,
+      # parsed or imported. A failure here is reported in the summary and does not fail the job.
+      - name: Compare with the upstream fixtures
+        continue-on-error: true
+        env:
+          UPSTREAM_REPO: https://github.com/gusevda/agent-middleware
+          UPSTREAM_PATH: tests/fixtures/agent_view
+          COPY_PATH: tests/fixtures/shared/agent_view
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          upstream="$RUNNER_TEMP/upstream"
+          if ! git clone --quiet --depth 1 --branch main --no-checkout "$UPSTREAM_REPO" "$upstream" \
+            || ! git -C "$upstream" sparse-checkout set --no-cone "/$UPSTREAM_PATH/*.json" \
+            || ! git -C "$upstream" checkout --quiet; then
+            {
+              echo "## Fixture drift"
+              echo
+              echo "Could not fetch the upstream fixtures from $UPSTREAM_REPO, so drift was not checked."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # A successful checkout that matched no JSON file creates no fixture directory. The
+          # script treats that as an empty set, so every local fixture is listed as removed.
+          {
+            scripts/fixture-drift.sh "$upstream/$UPSTREAM_PATH" "$COPY_PATH"
+            echo
+            echo "Compared $UPSTREAM_REPO at \`$(git -C "$upstream" rev-parse HEAD)\` (\`main\`) with"
+            echo "\`$COPY_PATH\`, copied from \`$(sed -n 's/^commit: //p' "$COPY_PATH/SOURCE")\`."
+          } >> "$GITHUB_STEP_SUMMARY" || true
+          cat "$GITHUB_STEP_SUMMARY"
