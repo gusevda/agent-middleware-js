@@ -31,15 +31,15 @@ Do these in order.
    artifact from the run (`gh run download <run-id> --name package-tarball`), and publish that
    tarball from your own machine with 2FA. Log in with a temporary npm user config, so no
    token is written to your `~/.npmrc`; the subshell logs out and deletes the temporary
-   config on exit, even if publishing fails:
+   config on exit, even if publishing fails. If the login fails or is cancelled, nothing is
+   published:
 
    ```sh
    (
      tmp="$(mktemp -d)"
      export NPM_CONFIG_USERCONFIG="$tmp/npmrc"
      trap 'npm logout; rm -rf "$tmp"' EXIT
-     npm login
-     npm publish agent-middleware-0.1.0.tgz
+     npm login && npm publish agent-middleware-0.1.0.tgz
    )
    ```
 2. **Configure the npm trusted publisher.** On npmjs.com, in the package's settings, add a
