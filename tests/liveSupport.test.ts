@@ -52,6 +52,12 @@ const SIGNATURE_400 = apiError(
     "different conversation.",
 );
 
+/** A 400 naming a thinking block's signature that is not the conversation binding mismatch. */
+const MISSING_SIGNATURE_400 = apiError(
+  400,
+  "400 messages.1.content.0.thinking.signature: Field required",
+);
+
 function scripted<T>(results: readonly T[]): { attempt: () => Promise<T>; returned: T[] } {
   const returned: T[] = [];
   return {
@@ -139,6 +145,11 @@ describe("isSignature400", () => {
 
   it("rejects a 400 about something else", () => {
     expect(isSignature400(apiError(400, "max_tokens: must be greater than thinking"))).toBe(false);
+  });
+
+  it("rejects a 400 about a thinking signature that is not the binding mismatch", () => {
+    expect(isSignature400(MISSING_SIGNATURE_400)).toBe(false);
+    expect(isSignature400(apiError(400, "Invalid `signature` in `thinking` block"))).toBe(false);
   });
 
   it("rejects the same words with another status or without one", () => {
@@ -240,6 +251,10 @@ describe.each(["v0", "v1"] as const)("classifyStepChange with %s thinking", (sha
     const error = apiError(400, "max_tokens: must be greater than thinking budget");
 
     expect(classify(requests(shape, true, 1), error)).toBe("other error");
+  });
+
+  it("calls a missing-signature 400 on the first billing request another error", () => {
+    expect(classify(requests(shape, true, 1), MISSING_SIGNATURE_400)).toBe("other error");
   });
 
   it("calls any other error another error", () => {

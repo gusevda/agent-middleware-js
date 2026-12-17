@@ -145,8 +145,12 @@ export type StepChange =
   | "other error";
 
 /**
- * Whether `error`, or an error in its `cause` chain, is the API's 400 about a thinking
- * block's signature.
+ * Whether `error`, or an error in its `cause` chain, is the API's 400 for a thinking block
+ * bound to a different conversation: the README's "Invalid `signature` in `thinking` block.
+ * The block is bound to a different conversation."
+ *
+ * Other 400s that name a thinking signature, such as a missing one, are not it: they would let
+ * the step-change test pass for an unrelated reason, so they count as other errors.
  *
  * It goes by the HTTP status and the message, not by class, so this module needn't load the
  * Anthropic SDK.
@@ -159,7 +163,10 @@ export function isSignature400(error: unknown): boolean {
     const { status, message } = current as { status?: unknown; message?: unknown };
     if (status === 400 && typeof message === "string") {
       const text = message.toLowerCase();
-      if (text.includes("signature") && text.includes("thinking")) {
+      if (
+        text.includes("invalid `signature` in `thinking` block") &&
+        text.includes("bound to a different conversation")
+      ) {
         return true;
       }
     }
