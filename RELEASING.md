@@ -12,8 +12,9 @@ publishing (OIDC) with provenance. No npm token exists anywhere.
   `pnpm pack`, and uploads the tarball as the `package-tarball` workflow artifact.
 - **Publish job**: the only job with `id-token: write`. It runs in the `npm` GitHub
   environment, which waits for the maintainer's approval. It checks out nothing, installs no
-  dependencies and runs no project code: it sets up Node 24 with npm 11 (trusted publishing
-  needs Node 22.14 or later and npm 11.5.1 or later), downloads the tarball and runs
+  dependencies and runs no project code: it sets up Node 24.24.0, which bundles npm 11.21.3
+  (trusted publishing needs Node 22.14 or later and npm 11.5.1 or later; the job checks
+  both and fetches no other npm release), downloads the tarball and runs
   `npm publish <tarball> --provenance`.
 
 The workflow runs on every pushed `v*` tag. It can also be started by hand
@@ -28,13 +29,19 @@ Do these in order.
    can be configured. Set `version` to `0.1.0`, start the `Release` workflow by hand on that
    branch (`gh workflow run release.yml --ref <branch>`), download the `package-tarball`
    artifact from the run (`gh run download <run-id> --name package-tarball`), and publish that
-   tarball from your own machine with 2FA:
+   tarball from your own machine with 2FA. Log in with a temporary npm user config, so no
+   token is written to your `~/.npmrc`; the subshell logs out and deletes the temporary
+   config on exit, even if publishing fails:
 
    ```sh
-   npm publish agent-middleware-0.1.0.tgz
+   (
+     tmp="$(mktemp -d)"
+     export NPM_CONFIG_USERCONFIG="$tmp/npmrc"
+     trap 'npm logout; rm -rf "$tmp"' EXIT
+     npm login
+     npm publish agent-middleware-0.1.0.tgz
+   )
    ```
-
-   Log in with `npm login` for this, and store no token.
 2. **Configure the npm trusted publisher.** On npmjs.com, in the package's settings, add a
    trusted publisher for GitHub Actions bound to the repository `gusevda/agent-middleware-js`,
    the workflow file `release.yml` and the environment `npm`.

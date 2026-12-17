@@ -88,14 +88,12 @@ jobs:
     # This job checks out nothing, installs no dependencies and runs no project code. It
     # publishes the tarball the build job produced.
     steps:
-      # Trusted publishing needs Node 22.14 or later and npm 11.5.1 or later.
+      # Trusted publishing needs Node 22.14 or later and npm 11.5.1 or later. Node 24.24.0 is
+      # pinned exactly and bundles npm 11.21.3, so no npm release is fetched at publish time.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version: "24.24.0"
           package-manager-cache: false
-
-      - name: Install npm 11
-        run: npm install --global npm@11
 
       - name: Check the Node and npm versions
         run: |
