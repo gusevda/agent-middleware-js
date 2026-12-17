@@ -74,8 +74,27 @@ describe("fixture-drift.sh", () => {
     expect(stdout).toContain("No drift");
   });
 
+  it("lists every local fixture as removed when the upstream directory is missing", () => {
+    rmSync(upstream, { recursive: true });
+    const names = readdirSync(copy)
+      .filter((file) => file.endsWith(".json"))
+      .sort();
+    expect(names.length).toBeGreaterThan(0);
+
+    const { status, stdout } = runDrift(upstream, copy);
+    expect(status).toBe(0);
+    expect(stdout).toContain("Drift found");
+    const removedList = names.map((name) => `- \`${name}\`\n`).join("");
+    expect(stdout).toContain(`### Removed upstream\n\n${removedList}`);
+    expect(stdout).not.toContain("Added upstream");
+    expect(stdout).not.toContain("### Changed");
+  });
+
   it("exits 2 on a usage error", () => {
     expect(runDrift(upstream).status).toBe(2);
     expect(runDrift(upstream, join(work, "missing")).status).toBe(2);
+    const notADirectory = join(work, "file.json");
+    writeFileSync(notADirectory, "{}\n");
+    expect(runDrift(notADirectory, copy).status).toBe(2);
   });
 });

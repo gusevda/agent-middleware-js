@@ -8,10 +8,14 @@
 # It only compares the files byte for byte; it never runs or parses them. Drift is reported, not
 # treated as an error: the exit status is 0 whatever the comparison finds, and 2 only for a
 # usage error. Porting a change is a deliberate manual step that updates the copy and SOURCE.
+#
+# A missing <upstream-dir> counts as an empty one: a sparse checkout that matches no JSON file
+# creates no directory, which means upstream removed or moved every fixture. The caller checks
+# that the fetch itself succeeded. A missing <copy-dir> is a usage error.
 set -uo pipefail
 shopt -s nullglob
 
-if [[ $# -ne 2 || ! -d "$1" || ! -d "$2" ]]; then
+if [[ $# -ne 2 || ( -e "$1" && ! -d "$1" ) || ! -d "$2" ]]; then
   echo "usage: $0 <upstream-dir> <copy-dir>" >&2
   exit 2
 fi
