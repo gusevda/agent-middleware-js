@@ -157,7 +157,11 @@ function labelName(message: AIMessage): string | undefined {
   return name;
 }
 
-function resolveLabel(label: unknown): (name: string | undefined, text: string) => string {
+/** A label resolved to a function. An unnamed message gets `undefined` as its name. */
+export type ResolvedLabel = (name: string | undefined, text: string) => string;
+
+/** Resolve `label` to a function, or throw `TypeError` if it is not a valid label. */
+export function resolveLabel(label: unknown): ResolvedLabel {
   if (label === "bracket") {
     return (name, text) => `[${name === undefined ? UNNAMED_AGENT : `${name} agent`}]: ${text}`;
   }
@@ -169,7 +173,8 @@ function resolveLabel(label: unknown): (name: string | undefined, text: string) 
   throw new TypeError(`label must be "bracket" or a function (name, text) => string, got ${got}`);
 }
 
-function unnamedWarningText(
+/** The text of the unnamed-`AIMessage` warning. It names message ids, never their content. */
+export function unnamedWarningText(
   agentName: string,
   messageIds: readonly (string | undefined)[],
 ): string {
@@ -212,7 +217,31 @@ export function viewFor(
   messages: readonly BaseMessage[],
   { label = "bracket" }: ViewForOptions = {},
 ): BaseMessage[] {
-  const applyLabel = resolveLabel(label);
+  const { view, unnamedIds } = buildView(agentName, messages, resolveLabel(label));
+  if (unnamedIds.length > 0 && sharedState[WARNED_UNNAMED] !== true) {
+    sharedState[WARNED_UNNAMED] = true;
+    console.warn(unnamedWarningText(agentName, unnamedIds));
+  }
+  return view;
+}
+
+/** The result of {@link buildView}. */
+export interface BuiltView {
+  /** The agent view. */
+  readonly view: BaseMessage[];
+  /** The ids of the unnamed `AIMessage`s that were labelled, `undefined` for a missing id. */
+  readonly unnamedIds: (string | undefined)[];
+}
+
+/**
+ * Build the agent view by the rules of {@link viewFor}, without emitting any warning. The
+ * caller decides when to warn about `unnamedIds`.
+ */
+export function buildView(
+  agentName: string,
+  messages: readonly BaseMessage[],
+  applyLabel: ResolvedLabel,
+): BuiltView {
   const droppedCallIds = new Set<string>();
   const unnamedIds: (string | undefined)[] = [];
   const view: BaseMessage[] = [];
@@ -259,10 +288,5 @@ export function viewFor(
     }
     view.push(message);
   }
-
-  if (unnamedIds.length > 0 && sharedState[WARNED_UNNAMED] !== true) {
-    sharedState[WARNED_UNNAMED] = true;
-    console.warn(unnamedWarningText(agentName, unnamedIds));
-  }
-  return view;
+  return { view, unnamedIds };
 }
