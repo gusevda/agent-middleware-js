@@ -27,10 +27,11 @@ describe("the packed tarball", () => {
   it("contains only the build output, package.json, README, LICENSE and CHANGELOG", () => {
     const files = packedFiles();
     const topLevel = ["CHANGELOG.md", "LICENSE", "README.md", "package.json"];
+    // The build outputs. Before a build none of them exist, so none are required here;
+    // `pnpm lint:package` checks the built package itself.
+    const build = ["dist/index.js", "dist/index.cjs", "dist/index.d.ts", "dist/index.d.cts"];
     expect(files).toEqual(expect.arrayContaining(topLevel));
-    for (const file of files) {
-      if (!topLevel.includes(file)) expect(file).toMatch(/^dist\//);
-    }
+    expect(files.filter((file) => !topLevel.includes(file) && !build.includes(file))).toEqual([]);
   });
 });
 
