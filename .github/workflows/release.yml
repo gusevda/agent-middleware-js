@@ -124,4 +124,6 @@ jobs:
             echo "Expected one tarball, found ${#tarballs[@]}" >&2
             exit 1
           fi
-          npm publish "${tarballs[0]}" --provenance --ignore-scripts
+          # The leading `./` makes npm read the path as a file. Without it, npm reads
+          # `release/<name>.tgz` as GitHub shorthand (`<user>/<repo>`) and tries to clone it.
+          npm publish "./${tarballs[0]}" --provenance --ignore-scripts
