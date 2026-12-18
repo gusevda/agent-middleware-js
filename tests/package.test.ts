@@ -55,3 +55,16 @@ describe("CHANGELOG.md", () => {
     expect(CHANGELOG).not.toMatch(/Python[^.\n]*\b\d+\.\d+(\.\d+)?\b/);
   });
 });
+
+describe("the release workflow", () => {
+  const RELEASE = readFileSync(join(root, ".github", "workflows", "release.yml"), "utf8");
+
+  it("publishes the tarball by a path npm reads as a file", () => {
+    // npm reads a bare `dir/name.tgz` as GitHub shorthand (`<user>/<repo>`) and tries to clone
+    // it, so the tarball path must start with `./` or `/`.
+    const publish = RELEASE.split("\n").filter((line) => /^\s*npm publish\b/.test(line));
+    expect(publish).toHaveLength(1);
+    const target = /^\s*npm publish\s+"?([^"\s]+)/.exec(publish[0] ?? "")?.[1] ?? "";
+    expect(target).toMatch(/^(\.\/|\/)/);
+  });
+});
