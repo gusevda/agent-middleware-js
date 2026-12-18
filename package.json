@@ -1,6 +1,6 @@
 {
   "name": "agent-middleware",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "LangChain.js createAgent middleware: per-agent message views and thinking-block stripping for LangGraph.js handoffs on Claude (unofficial)",
   "keywords": [
     "langchain",
@@ -38,7 +38,8 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=22"
